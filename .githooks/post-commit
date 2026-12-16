@@ -1,0 +1,21 @@
+#!/bin/sh
+# Rebuild the desktop exe in the background after commits that change the app.
+# The new build installs once the app is closed (see scripts/auto-update-exe.ps1).
+# Enable once per clone:  git config core.hooksPath .githooks
+# Skip for one commit:     SKIP_EXE_UPDATE=1 git commit ...
+
+[ -n "$SKIP_EXE_UPDATE" ] && exit 0
+
+# Not during a rebase, cherry-pick or merge: wait for the final commit.
+git_dir=$(git rev-parse --git-dir)
+for f in rebase-merge rebase-apply CHERRY_PICK_HEAD MERGE_HEAD; do
+    [ -e "$git_dir/$f" ] && exit 0
+done
+
+changed=$(git diff-tree --no-commit-id --name-only -r --root HEAD)
+echo "$changed" | grep -qE '^(src/|gui_web/|assets/|main\.py$|requirements[^/]*\.txt$|pyproject\.toml$|scripts/build_executable\.py$|scripts/twitchadavoider\.spec$)' || exit 0
+
+root=$(git rev-parse --show-toplevel)
+powershell.exe -NoProfile -Command "Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','$(cygpath -w "$root")\\scripts\\auto-update-exe.ps1'" >/dev/null 2>&1
+echo "post-commit: rebuilding the desktop exe in the background (installs when the app is closed; log: temp/auto-update-exe.log)"
+exit 0

@@ -103,8 +103,11 @@ function Test-StreamlinkInstallation {
 # Upgrade streamlink to the latest available version
 function Update-Streamlink {
     Write-Info "Upgrading streamlink..."
+    # pip prints notices (e.g. "new release of pip") on stderr; under a caller's
+    # $ErrorActionPreference = "Stop" those would be thrown as errors.
+    $ErrorActionPreference = "Continue"
     try {
-        pip install --upgrade streamlink 2>&1 | Out-Null
+        python -m pip install --upgrade --disable-pip-version-check streamlink 2>&1 | Out-Null
         if ($LASTEXITCODE -eq 0) {
             $version = python -c "import streamlink; print(streamlink.__version__)" 2>&1
             Write-Success "streamlink upgraded to $version"

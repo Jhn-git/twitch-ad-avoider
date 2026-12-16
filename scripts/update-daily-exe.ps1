@@ -1,5 +1,18 @@
 # TwitchAdAvoider daily desktop EXE updater
 # Builds a fresh EXE, replaces the desktop copy, and relaunches one instance.
+#
+# Switches (used by scripts/auto-update-exe.ps1, which the post-commit hook runs):
+#   -BuildOnly    build into dist/ and stop; the desktop copy is left alone
+#   -InstallOnly  skip the build and install the existing dist/ output
+#   -NoStop       if the app is running, exit with code 3 instead of killing it
+#   -NoRelaunch   don't start the app after installing
+
+param(
+    [switch]$BuildOnly,
+    [switch]$InstallOnly,
+    [switch]$NoStop,
+    [switch]$NoRelaunch
+)
 
 $ErrorActionPreference = "Stop"
 
@@ -36,19 +49,30 @@ try {
         throw "Desktop app parent folder not found: $TargetParentDir"
     }
 
-    Update-Streamlink
+    if (-not $InstallOnly) {
+        [void](Update-Streamlink)
 
-    Write-Info "Building fresh executable..."
-    python scripts/build_executable.py --skip-deps
-    if ($LASTEXITCODE -ne 0) {
-        throw "Build failed with exit code $LASTEXITCODE."
+        Write-Info "Building fresh executable..."
+        python scripts/build_executable.py --skip-deps
+        if ($LASTEXITCODE -ne 0) {
+            throw "Build failed with exit code $LASTEXITCODE."
+        }
     }
 
     if (-not (Test-Path $BuiltAppDir)) {
-        throw "Build completed but app folder was not found at $BuiltAppDir."
+        throw "App folder was not found at $BuiltAppDir."
+    }
+
+    if ($BuildOnly) {
+        Write-Success "Build ready in $BuiltAppDir (desktop copy not changed)"
+        exit 0
     }
 
     $runningProcesses = @(Get-DesktopExeProcesses)
+    if ($runningProcesses.Count -gt 0 -and $NoStop) {
+        Write-Warning "Desktop app is running; leaving it alone (-NoStop)."
+        exit 3
+    }
     if ($runningProcesses.Count -gt 0) {
         Write-Info "Stopping $($runningProcesses.Count) running desktop instance(s)..."
         foreach ($process in $runningProcesses) {
@@ -93,8 +117,10 @@ try {
     }
     Write-Success "Replaced build output in $TargetDir (previous build backed up as *.previous)"
 
-    Start-Process -FilePath $TargetExe -WorkingDirectory $TargetDir
-    Write-Success "Relaunched TwitchAdAvoider"
+    if (-not $NoRelaunch) {
+        Start-Process -FilePath $TargetExe -WorkingDirectory $TargetDir
+        Write-Success "Relaunched TwitchAdAvoider"
+    }
 }
 catch {
     Write-Error "Daily EXE update failed: $($_.Exception.Message)"
