@@ -62,9 +62,12 @@ def fetch_stream_preview_info(
         return StreamPreviewInfo(channel=channel, is_live=False)
 
     # Requested at a player-sized 16:9 resolution so the preview stays sharp
-    # when the stage expands on wide displays.
+    # when the stage expands on wide displays. The avatar width must be one of
+    # Twitch's standard sizes (28, 50, 70, 150, 300, 600): GQL returns a URL
+    # for any width, but newer uploads have no 96x96 rendition, so that URL
+    # 404s and the avatar never loads.
     query = (
-        '{ user(login: "%s") { profileImageURL(width: 96) '
+        '{ user(login: "%s") { profileImageURL(width: 70) '
         "stream { title previewImageURL(width: 1280, height: 720) createdAt viewersCount } } }"
         % validated_channel
     )

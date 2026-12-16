@@ -1,5 +1,7 @@
 """Tests for single-channel stream preview fetching."""
 
+import re
+
 from src.stream_preview import fetch_image_bytes, fetch_stream_preview_info
 
 
@@ -53,6 +55,10 @@ def test_fetch_stream_preview_info_live_channel(monkeypatch):
     assert call_kwargs["timeout"] == 17
     assert "previewImageURL(width: 1280, height: 720)" in call_kwargs["json"]["query"]
     assert "createdAt" in call_kwargs["json"]["query"]
+    # Only Twitch's standard avatar sizes exist for every user; a width such
+    # as 96 yields a URL that 404s for newer profile uploads.
+    match = re.search(r"profileImageURL\(width: (\d+)\)", call_kwargs["json"]["query"])
+    assert match and int(match.group(1)) in (28, 50, 70, 150, 300, 600)
     assert "viewersCount" in call_kwargs["json"]["query"]
 
 
