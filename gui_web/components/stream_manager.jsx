@@ -5,6 +5,8 @@ window.Components = window.Components || {};
 // to comfortably outlast Twitch's own thumbnail regeneration cadence
 // without hammering the GQL endpoint on every render.
 const PREVIEW_IDLE_REFRESH_INTERVAL_MS = 60000;
+// Wait before each retry of a failed favorite avatar lookup (~15 min total).
+const AVATAR_RETRY_DELAYS_MS = [5000, 15000, 30000, 60000, 120000, 300000, 300000];
 
 window.Components.StreamManager = function StreamManager({
   api,
@@ -29,6 +31,7 @@ window.Components.StreamManager = function StreamManager({
   const rightRailOpen = state.ui_state.stream_manager_right_sidebar_open !== false;
   const previewRequestRef = React.useRef(0);
   const avatarRequestsRef = React.useRef(new Set());
+  const avatarTimersRef = React.useRef(new Map());
   const onUiStateRef = React.useRef(onUiState);
   React.useEffect(() => {
     onUiStateRef.current = onUiState;
@@ -180,25 +183,48 @@ window.Components.StreamManager = function StreamManager({
     });
   }, [state.preview?.channel, state.preview?.profile_image_url]);
 
+  // Avatar lookups share the flaky Twitch GQL endpoint (DNS blips, 503s,
+  // timeouts), so a miss is retried with backoff instead of being given up on
+  // for the whole session.
+  React.useEffect(() => () => {
+    avatarTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    avatarTimersRef.current.clear();
+  }, []);
+
   React.useEffect(() => {
+    const requestAvatar = (channel, attempt) => {
+      api.get_preview(channel).then((result) => {
+        const url = result.ok ? result.preview?.profile_image_url : null;
+        if (!url) {
+          if (attempt >= AVATAR_RETRY_DELAYS_MS.length) {
+            avatarTimersRef.current.delete(channel);
+            return;
+          }
+          const timer = window.setTimeout(
+            () => requestAvatar(channel, attempt + 1),
+            AVATAR_RETRY_DELAYS_MS[attempt]
+          );
+          avatarTimersRef.current.set(channel, timer);
+          return;
+        }
+        avatarTimersRef.current.delete(channel);
+        onState((current) => {
+          if (!current) return current;
+          const favorites = mergeFavoriteProfile(current.favorites || [], channel, url);
+          return favorites === current.favorites ? current : { ...current, favorites };
+        });
+      });
+    };
+
     (state.favorites || []).forEach((favorite, index) => {
       const channel = favorite.channel_name;
       if (favorite.profile_image_url || avatarRequestsRef.current.has(channel)) return;
       avatarRequestsRef.current.add(channel);
-      window.setTimeout(() => {
-        api.get_preview(channel).then((result) => {
-          if (!result.ok || !result.preview?.profile_image_url) return;
-          onState((current) => {
-            if (!current) return current;
-            const favorites = mergeFavoriteProfile(
-              current.favorites || [],
-              channel,
-              result.preview.profile_image_url
-            );
-            return favorites === current.favorites ? current : { ...current, favorites };
-          });
-        });
-      }, Math.min(index, 10) * 120);
+      const timer = window.setTimeout(
+        () => requestAvatar(channel, 0),
+        Math.min(index, 10) * 120
+      );
+      avatarTimersRef.current.set(channel, timer);
     });
   }, [api, state.favorites]);
 

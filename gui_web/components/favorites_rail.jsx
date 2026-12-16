@@ -1,5 +1,31 @@
 window.Components = window.Components || {};
 
+// Retries a failed avatar download (CDN hiccup) a few times with a
+// cache-busting param, rather than leaving a blank circle until restart.
+const AVATAR_IMAGE_RETRY_DELAYS_MS = [3000, 10000, 30000];
+
+function FavoriteAvatarImage({ url }) {
+  const [attempt, setAttempt] = React.useState(0);
+  const timerRef = React.useRef(null);
+
+  React.useEffect(() => {
+    setAttempt(0);
+  }, [url]);
+
+  React.useEffect(() => () => window.clearTimeout(timerRef.current), []);
+
+  const handleError = () => {
+    if (attempt >= AVATAR_IMAGE_RETRY_DELAYS_MS.length) return;
+    timerRef.current = window.setTimeout(
+      () => setAttempt((value) => value + 1),
+      AVATAR_IMAGE_RETRY_DELAYS_MS[attempt]
+    );
+  };
+
+  const src = attempt === 0 ? url : `${url}${url.includes("?") ? "&" : "?"}retry=${attempt}`;
+  return <img src={src} alt="" loading="lazy" onError={handleError} />;
+}
+
 window.Components.FavoritesRail = function FavoritesRail({
   favorites,
   selectedChannel,
@@ -59,7 +85,7 @@ window.Components.FavoritesRail = function FavoritesRail({
                 title={open ? undefined : channel}
               >
                 {favorite.profile_image_url && (
-                  <img src={favorite.profile_image_url} alt="" loading="lazy" />
+                  <FavoriteAvatarImage url={favorite.profile_image_url} />
                 )}
               </span>
               <span className="fav-name" title={channel}>{channel}</span>

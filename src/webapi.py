@@ -314,6 +314,11 @@ class TwitchViewerAPI:
             timeout=self._int_setting("network_timeout", 30),
         )
         payload = self._stream_preview_payload(info)
+        # A failed fetch (DNS blip, GQL 503, timeout) degrades to a result with
+        # no profile image. Keep the last known avatar instead of caching None,
+        # otherwise the next favorites payload blanks an avatar that had loaded.
+        if not payload["profile_image_url"]:
+            payload["profile_image_url"] = self._profile_image_for_channel(payload["channel"])
         self._preview_cache[payload["channel"]] = payload
         return payload
 

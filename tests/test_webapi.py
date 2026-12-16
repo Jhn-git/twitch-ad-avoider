@@ -186,6 +186,25 @@ class TestTwitchViewerAPI(ConfigManagerTestCase):
         self.assertEqual(preview["preview"]["viewer_count"], 1234)
         self.assertEqual(favorites[0]["profile_image_url"], "https://example.com/profile.jpg")
 
+    def test_failed_preview_keeps_last_known_profile_image(self):
+        api = self.make_api()
+        api.add_favorite("TestUser")
+        api.get_preview("testuser")
+        self.preview_fetch.return_value = Mock(
+            channel="testuser",
+            is_live=False,
+            title=None,
+            preview_image_url=None,
+            profile_image_url=None,
+            viewer_count=None,
+        )
+
+        preview = api.get_preview("testuser")
+        favorites = api.get_favorites()
+
+        self.assertEqual(preview["preview"]["profile_image_url"], "https://example.com/profile.jpg")
+        self.assertEqual(favorites[0]["profile_image_url"], "https://example.com/profile.jpg")
+
     def test_favorites_crud_and_pin(self):
         api = self.make_api()
 
